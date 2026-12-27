@@ -71,4 +71,11 @@ let vuurt=false;function vuurwerk(){if(vuurt||matchMedia('(prefers-reduced-motio
   const f=()=>{x.clearRect(0,0,c.width,c.height);if(n++%32===0&&n<1500){const a=Math.random()*c.width,b=Math.random()*c.height*.55,q=k[n%5];for(let i=0;i<46;i++){const h=i/46*6.283,v=2+Math.random()*2.500;p.push({a,b,dx:Math.cos(h)*v,dy:Math.sin(h)*v,l:70,q})}}
     p=p.filter(o=>o.l-->0);for(const o of p){o.a+=o.dx;o.b+=o.dy;o.dy+=.04;x.globalAlpha=o.l/70;x.fillStyle=o.q;x.fillRect(o.a,o.b,3,3)}if(n<1600)requestAnimationFrame(f);else c.hidden=true};f()}
 let hart=0,laatst=0;function loop(){clearInterval(timer);timer=setInterval(()=>{if(!S||S.klaar)return;if(!S.op){const r=rest();if(r<=0){teLaat();return}const k=$('#klok');if(k){k.textContent=mmss(r);k.classList.toggle('laag',r<5*MIN)}const s=Math.ceil(r/1000);if(s!==laatst&&s<=10)toon(700,.12,'square',.08);laatst=s}if(++hart%40===0)meld()},250)}
+// Past elk scherm in de zichtbare hoogte: eerst verkleinen tot 74%, pas daarna schuiven.
+let pasH=0;function pas(){
+  if(document.activeElement?.id==='code'&&innerHeight<pasH)return; // toetsenbord open: niet verspringen
+  pasH=innerHeight;app.style.zoom=1;app.style.minHeight='0';let z=1;
+  for(let i=0;i<4&&z>.74;i++){const h=app.getBoundingClientRect().height;if(h<=innerHeight+.5)break;z=Math.max(.74,z*Math.max(.9,innerHeight/h)-.004);app.style.zoom=z}
+  app.style.minHeight=innerHeight/z+'px'}
+new MutationObserver(pas).observe(app,{childList:true});addEventListener('resize',pas);document.fonts.addEventListener('loadingdone',pas);
 if(S){verbind();loop();wakker()}teken();
