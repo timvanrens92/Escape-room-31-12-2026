@@ -1,0 +1,74 @@
+const $=s=>document.querySelector(s),app=$('#app'),laag=$('#laag'),KEY='dlh-spel',MIN=60000;
+const SAL=$('#sal').innerHTML,FL=['10','J','Q','K','A'];
+let S=null,aan=false,geluid=true,ac,mel='',blok=0,timer;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const bewaar=()=>{localStorage.setItem(KEY,JSON.stringify(S));meld()};
+const meld=()=>{if(S)NET.stuur(S.tafel,'stand',{...S,t:Date.now()},true)};
+const rest=()=>S.eind-Date.now();
+function toon(f,d,w='triangle',v=.12,na=0){if(!geluid||!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+na;o.type=w;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}
+const goedG=()=>[523,659,784,1047].forEach((f,i)=>toon(f,.35,'triangle',.14,i*.09)),foutG=()=>{toon(150,.35,'sawtooth',.1);toon(110,.4,'sawtooth',.1,.12)},hintG=()=>{toon(880,.3);toon(660,.5,'triangle',.12,.15)};
+async function wakker(){try{await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S){wakker();teken();meld()}});
+document.addEventListener('pointerdown',()=>{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()});
+const kaart=(k,open,nieuw)=>open?`<div class="kaart ${nieuw?'nieuw':''}">${k}<i>♥</i></div>`:`<div class="kaart dicht">?</div>`;
+const lampen='<div class="lampen"></div>';
+
+function verbind(){NET.start(S.tafel,'dealer',opdracht,a=>{aan=a;const e=$('#net');if(e)e.outerHTML=net();if(a)meld()})}
+const net=()=>`<span id="net"><span class="stip ${aan?'aan':''}"></span>${aan?'Dealer kan hints sturen':'Geen verbinding, spel loopt door'}</span>`;
+function opdracht(m){
+  if(!S||!m.id)return;if(S.ids.includes(m.id)){meld();return}
+  S.ids=[...S.ids,m.id].slice(-80);
+  if(m.soort==='opnieuw'){const ids=S.ids,t=S.tafel;NET.stuur(t,'stand',{tafel:t,leeg:true,ids,t:Date.now()},true);localStorage.removeItem(KEY);S=null;laag.innerHTML='';setTimeout(()=>location.reload(),1200);return}
+  if(m.soort==='hint'){S.eind-=2*MIN;S.straf=(S.straf||0)+2;(S.hints[m.hand]=S.hints[m.hand]||[]).push({n:m.n,tekst:m.tekst});bewaar();hintG();navigator.vibrate?.([200,80,200]);if(m.hand===S.hand)melding('Hint van de dealer',m.tekst,'Kost 2 minuten')}
+  if(m.soort==='bericht'){bewaar();hintG();melding('De dealer zegt',m.tekst)}
+  if(m.soort==='tijd'){S.eind=Math.max(S.eind,Date.now())+m.min*MIN;S.op=false;bewaar();melding('Extra tijd',`Big Sal is in een goede bui. Jullie krijgen ${m.min} minuten extra.`)}
+  if(m.soort==='sla'&&m.hand===S.hand&&!S.klaar){S.over=[...(S.over||[]),m.hand];gewonnen();return}
+  teken()}
+function melding(kop,tekst,sub=''){laag.innerHTML=`<div><h2 class="neon" style="--k:var(--groen);font-size:34px">${esc(kop)}</h2><p style="font-size:22px">${esc(tekst)}</p>${sub?`<p class="bungee" style="color:var(--goud)">${esc(sub)}</p>`:''}<button class="knop">Begrepen</button></div>`;laag.querySelector('button').onclick=()=>{laag.innerHTML='';teken()}}
+
+function start(){
+  app.className='midden';app.innerHTML=`${lampen}<div>${SAL}<div class="balk bungee" style="text-align:center;padding:10px;color:var(--goud)">Big Sal</div></div>
+  <div style="text-align:center"><p class="schrift">Casino Middernacht</p><h1 style="font:400 clamp(40px,12vw,54px)/1.05 Abril;color:#ffe45c;text-shadow:0 0 18px #ffb80088">De Laatste Hand</h1></div>
+  <p style="text-align:center">Tien handen. Zestig minuten. Eén telefoon. Liggen de enveloppen klaar?</p>
+  <button class="knop" id="go">Start de klok</button><button class="link" id="neem">Telefoon leeg of kwijt? Ga hier verder</button><p class="mel" id="mel"></p>`;
+  $('#go').onclick=()=>{S={tafel:String(1000+crypto.getRandomValues(new Uint32Array(1))[0]%9000),start:Date.now(),eind:Date.now()+60*MIN,hand:1,hints:{},ids:[],straf:0};verbind();bewaar();wakker();goedG();teken();loop()};
+  $('#neem').onclick=()=>{const t=prompt('Tafelnummer (staat rechtsboven op de oude telefoon en bij de dealer)');if(!/^\d{4}$/.test(t||''))return;$('#mel').textContent='Tafel zoeken...';let ok=0;
+    NET.start(t,'stand',m=>{if(ok||m.leeg||m.tafel!==t)return;ok=1;delete m.t;S=m;setTimeout(()=>{verbind();bewaar();teken();loop()},0)});
+    setTimeout(()=>{if(!ok&&!S){NET.stop();$('#mel').textContent='Deze tafel is niet gevonden. Controleer het nummer en de verbinding.'}},9000)}}
+
+function teken(){
+  if(!S)return start();if(S.klaar)return kluis();if(S.op||rest()<=0)return teLaat();
+  const H=HANDEN[S.hand-1],h=S.hints[S.hand]||[],vol=$('#code')?.value||'',focus=document.activeElement?.id==='code',bezit=S.kaarten||[];
+  app.className='';app.innerHTML=`${lampen}<div class="kop"><div class="klok" id="klok" role="timer">${mmss(rest())}</div><div class="tafel">Tafel<b>${S.tafel}</b></div></div>
+  <div class="flush" aria-label="Royal Flush">${FL.map(k=>kaart(k,bezit.includes(k))).join('')}</div>
+  <section class="hand balk"><div class="stap">Hand ${H.n} van 10</div><h2>${esc(H.titel)}</h2><span class="env">Open envelop ${H.n}</span><p>${esc(H.kort)}</p>
+  <form id="f"><input class="veld" id="code" aria-label="Code" placeholder="${H.tekst?'Woord':'Code'}" ${H.tekst?'autocapitalize="characters"':'inputmode="numeric"'} autocomplete="off" autocorrect="off" spellcheck="false" maxlength="12"><button class="knop">Speel deze hand</button></form><p class="mel" id="mel" role="status">${esc(mel)}</p></section>
+  ${h.length?`<div class="hintdoos">${h.map(x=>`<b>Hint ${x.n}</b><p>${esc(x.tekst)}</p>`).join('')}</div>`:''}
+  <p style="text-align:center;font-size:16px;color:#d9c7ee">Vast? Vraag de dealer om een hint. Kost 2 minuten.</p>
+  <div class="voet">${net()}<button class="link" id="gel">${geluid?'Geluid uit':'Geluid aan'}</button></div>`;
+  const c=$('#code');c.value=vol;if(focus)c.focus();$('#gel').onclick=()=>{geluid=!geluid;teken()};$('#f').onsubmit=e=>{e.preventDefault();probeer(c.value)}}
+async function hash(n,s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(`${ZOUT}:${n}:${s}`));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function probeer(v){
+  v=norm(v);if(!v||Date.now()<blok)return;const H=HANDEN[S.hand-1];
+  if(await hash(H.n,v)===H.hash){mel='';return gewonnen()}
+  S.mis=(S.mis||0)+1;blok=Date.now()+4000;foutG();navigator.vibrate?.(300);mel=['Nee. Big Sal schudt zijn hoofd.','Verkeerde kaart. Kijk nog eens goed.','Het huis wint. Probeer het opnieuw.'][S.mis%3];$('#mel').textContent=mel;const b=$('.hand');b.classList.remove('fout');void b.offsetWidth;b.classList.add('fout');const k=$('#f button');k.disabled=true;setTimeout(()=>{k.disabled=false},4000);meld()}
+function gewonnen(){
+  const H=HANDEN[S.hand-1];if($('#code'))$('#code').value='';if(H.krijg)S.kaarten=[...(S.kaarten||[]),H.krijg];
+  if(H.n===10){S.klaar=Date.now();S.over_ms=rest();bewaar();laag.innerHTML='';kluis();return}
+  S.hand++;S.tijden=[...(S.tijden||[]),Date.now()];bewaar();goedG();navigator.vibrate?.([80,60,80]);
+  const extra=H.krijg?`<div>${kaart(H.krijg,true,true)}</div><p>Jullie winnen de harten ${({10:'tien',J:'boer',Q:'vrouw',K:'heer'})[H.krijg]}. De echte kaart zit in de volgende envelop. Bewaar hem goed.</p>`:H.tekst?'<p>Zoek de laatste kaart onder de stoelen. Pas daarna gaat de envelop open.</p>':'';
+  laag.innerHTML=`<div><h2 class="neon" style="font-size:38px">${H.krijg?'JACKPOT!':'GEWONNEN!'}</h2>${extra}<p class="bungee" style="font-size:24px">Open envelop ${S.hand}</p><button class="knop">Volgende hand</button></div>`;
+  laag.querySelector('button').onclick=()=>{laag.innerHTML='';teken();scrollTo(0,0)}}
+function teLaat(){if(!S.op){S.op=true;bewaar();foutG()}laag.innerHTML='';app.className='midden';app.innerHTML=`${lampen}<div style="text-align:center;display:grid;gap:18px">${SAL}<div class="klok" style="font-size:60px">00:00</div><h1 class="neon" style="--k:var(--rood);font-size:38px">KLUIS DICHT</h1><p>Jullie kwamen tot hand ${S.hand} van 10. Big Sal houdt de jackpot.</p><p>Of heeft de dealer nog een goede bui?</p></div>`}
+function kluis(){
+  app.className='midden';const sp=S.klaar-S.start;app.innerHTML=`${lampen}<div style="text-align:center;display:grid;gap:16px"><p class="schrift">Royal Flush!</p>
+  <svg class="kluis" viewBox="0 0 300 300" aria-hidden="true"><rect x="20" y="20" width="260" height="260" rx="22" fill="#4a4658"/><rect x="46" y="46" width="208" height="208" rx="12" fill="#1a0d05"/><g fill="#ffc83d" stroke="#8b5200" stroke-width="3">${[0,1,2,3,4,5].map(i=>`<ellipse cx="${80+i%3*70}" cy="${235-Math.floor(i/3)*24}" rx="33" ry="13"/>`).join('')}<ellipse cx="115" cy="187" rx="33" ry="13"/><ellipse cx="185" cy="187" rx="33" ry="13"/><circle cx="150" cy="140" r="36"/></g><text x="150" y="158" text-anchor="middle" font-family="Bungee" font-size="46" fill="#8b5200">$</text>
+  <g class="deur"><rect x="46" y="46" width="208" height="208" rx="12" fill="#77728a"/><rect x="60" y="60" width="180" height="180" rx="8" fill="none" stroke="#a9a4bb" stroke-width="4"/><g class="wiel" stroke="#ffc83d" stroke-width="11" fill="none"><circle cx="150" cy="150" r="42"/><path d="M92 150h116M150 92v116"/></g></g></svg>
+  <h1 class="neon" style="font-size:clamp(34px,11vw,46px)">DE KLUIS IS OPEN</h1><div class="flush">${FL.map(k=>kaart(k,true)).join('')}</div>
+  <div class="balk"><p class="bungee" style="font-size:22px">Nog ${mmss(S.over_ms)} op de klok</p><p>Gespeeld in ${mmss(sp)}. ${S.straf?`Hints: ${S.straf/2}, dat kostte ${S.straf} minuten.`:'Zonder één hint.'}</p></div><p>Roep de dealer. De jackpot is van jullie. Gelukkig nieuwjaar!</p></div>`;
+  goedG();vuurwerk()}
+let vuurt=false;function vuurwerk(){if(vuurt||matchMedia('(prefers-reduced-motion:reduce)').matches)return;vuurt=true;const c=$('#vuur'),x=c.getContext('2d');c.hidden=false;c.width=innerWidth;c.height=innerHeight;let p=[],n=0;const k=['#ffc83d','#ff3fc0','#35d6ff','#3dff9a','#ff3b5c'];
+  const f=()=>{x.clearRect(0,0,c.width,c.height);if(n++%32===0&&n<1500){const a=Math.random()*c.width,b=Math.random()*c.height*.55,q=k[n%5];for(let i=0;i<46;i++){const h=i/46*6.283,v=2+Math.random()*2.500;p.push({a,b,dx:Math.cos(h)*v,dy:Math.sin(h)*v,l:70,q})}}
+    p=p.filter(o=>o.l-->0);for(const o of p){o.a+=o.dx;o.b+=o.dy;o.dy+=.04;x.globalAlpha=o.l/70;x.fillStyle=o.q;x.fillRect(o.a,o.b,3,3)}if(n<1600)requestAnimationFrame(f);else c.hidden=true};f()}
+let hart=0,laatst=0;function loop(){clearInterval(timer);timer=setInterval(()=>{if(!S||S.klaar)return;if(!S.op){const r=rest();if(r<=0){teLaat();return}const k=$('#klok');if(k){k.textContent=mmss(r);k.classList.toggle('laag',r<5*MIN)}const s=Math.ceil(r/1000);if(s!==laatst&&s<=10)toon(700,.12,'square',.08);laatst=s}if(++hart%40===0)meld()},250)}
+if(S){verbind();loop();wakker()}teken();
